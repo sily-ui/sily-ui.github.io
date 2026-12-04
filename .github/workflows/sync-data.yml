@@ -1,36 +1,55 @@
-name: sync-github-data
+name: Publish homepage
 
 on:
+  push:
+    branches: [main]
+    paths:
+      - index.html
+      - assets/**
+      - data.json
+      - scripts/sync-data.js
+      - .github/workflows/sync-data.yml
   schedule:
-    - cron: '23 * * * *'   # 每小时第 23 分钟同步一次
-  workflow_dispatch:        # 支持手动触发
+    - cron: '23 * * * *'
+  workflow_dispatch:
 
 permissions:
-  contents: write
+  contents: read
+
+concurrency:
+  group: github-pages
+  cancel-in-progress: false
 
 jobs:
-  sync:
+  build:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-
       - uses: actions/setup-node@v4
         with:
-          node-version: 20
-
-      - name: Fetch GitHub data
+          node-version: 22
+      - name: Refresh public GitHub data
         run: node scripts/sync-data.js
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-
-      - name: Commit data.json
+      - name: Prepare static site
         run: |
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add data.json
-          if git diff --cached --quiet; then
-            echo "data.json unchanged, skip commit"
-          else
-            git commit -m "chore: refresh data.json [skip ci]"
-            git push
-          fi
+          mkdir -p _site
+          cp index.html data.json _site/
+          cp -r assets _site/
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: _site
+
+  deploy:
+    runs-on: ubuntu-latest
+    needs: build
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4
